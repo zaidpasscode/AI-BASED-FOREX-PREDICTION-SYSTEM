@@ -7,7 +7,7 @@ A responsive React dashboard and Express API for a final-year academic project. 
 - SQLite user database and JWT-protected API.
 - Five-minute FX candles from Twelve Data (requires an API key).
 - BUY / SELL / HOLD technical signals based on SMA(20), SMA(50), Wilder RSI(14), and MACD(12,26,9) confirmation.
-- Confidence is a capped heuristic confluence score, not a statistically calibrated probability or measured win rate. Repeated refreshes of the same five-minute candle are deduplicated in signal history.
+- Confidence is a capped heuristic confluence score, not a statistically calibrated probability. Repeated refreshes of the same five-minute candle are deduplicated in signal history.\n- Forward outcome evaluation: BUY/SELL signals are checked against the actual close three five-minute candles later (15-minute horizon), with directional return and WIN/LOSS/BREAKEVEN recorded. HOLD/WAIT are excluded from the win-rate denominator.
 - Responsive dark navy/black and gold interface.
 
 ## Run locally
@@ -23,13 +23,13 @@ For production: `npm run build` then `npm start`. Configure environment variable
 The API verifies Google ID tokens at `POST /api/auth/google`. Set `GOOGLE_CLIENT_ID` to a Google OAuth Web client ID and implement a Google Identity Services button on the client using that same client ID. Do not commit OAuth secrets or API keys.
 
 ## Market data and academic integrity
-No market values are fabricated. If Twelve Data is not configured or the provider fails, the API returns an error rather than inventing prices. The prediction engine is an explainable technical-indicator rules engine, not a trained machine-learning model. It requires at least 60 valid candles and returns HOLD when trend and momentum filters disagree. Unit tests cover insufficient history, invalid prices, and rising/falling series. Its confidence score is heuristic and should not be presented as a probability of profit. Add historical backtesting, out-of-sample evaluation, spread/slippage modelling, and risk controls before making performance claims.
+No market values are fabricated. If Twelve Data is not configured or the provider fails, the API returns an error rather than inventing prices. The prediction engine is an explainable technical-indicator rules engine, not a trained machine-learning model. It requires at least 60 valid candles and returns HOLD when trend and momentum filters disagree. Unit tests cover insufficient history, invalid prices, and rising/falling series. Its confidence score is heuristic and should not be presented as a probability of profit. The live forward evaluator is an observational paper-evaluation measure, not a historical backtest. It does not include bid/ask spread, slippage, execution latency, transaction costs, or risk sizing. A win rate is shown only after outcomes have matured; it is not a guarantee of future performance.
 
 ## API
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `GET /api/auth/me` (Bearer token)
-- `GET /api/market?symbol=EURUSD` (Bearer token; symbols use EURUSD format)\n- `GET /api/signals/history` (Bearer token; latest 100 saved signal records)
+- `GET /api/market?symbol=EURUSD` (Bearer token; symbols use EURUSD format)\n- `GET /api/signals/history?symbol=EUR/USD` (Bearer token; latest 100 saved records and 15-minute outcome statistics)
 
 ## Important
 Educational decision-support software only. Signals are not financial advice and do not guarantee future market movements.
