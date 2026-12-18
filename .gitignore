@@ -1,6 +1,12 @@
 node_modules/
 dist/
+.cloudflare/
+.wrangler/
 .env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
 *.db
 *.db-shm
 *.db-wal
