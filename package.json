@@ -1,0 +1,31 @@
+{
+  "name": "ai-based-forex-prediction-system",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm:server:dev\" \"npm:client:dev\"",
+    "server:dev": "node --watch server/index.js",
+    "client:dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "vite": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "lucide-react": "latest",
+    "recharts": "latest",
+    "express": "latest",
+    "cors": "latest",
+    "dotenv": "latest",
+    "better-sqlite3": "latest",
+    "bcryptjs": "latest",
+    "jsonwebtoken": "latest",
+    "google-auth-library": "latest"
+  },
+  "devDependencies": {
+    "concurrently": "latest"
+  }
+}
