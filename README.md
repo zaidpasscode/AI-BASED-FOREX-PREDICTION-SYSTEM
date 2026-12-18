@@ -12,7 +12,7 @@ A responsive React dashboard and Express API for a final-year academic project. 
 - Responsive dark navy/black and gold interface.
 
 ## Run locally
-1. Install Node.js 20 or newer.
+1. Install Node.js 22.13 or newer (the backend uses the built-in `node:sqlite` module).
 2. Copy `.env.example` to `.env` and set a strong `JWT_SECRET`.
 3. Add a valid `TWELVEDATA_API_KEY` to enable genuine market candles.
 4. Run `npm install`.
