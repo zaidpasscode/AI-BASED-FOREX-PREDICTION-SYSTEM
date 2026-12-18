@@ -35,3 +35,9 @@ No market values are fabricated. If Twelve Data is not configured or the provide
 
 ## Important
 Educational decision-support software only. Signals are not financial advice and do not guarantee future market movements.
+
+## Historical backtesting
+
+The authenticated `GET /api/backtest?symbol=EUR/USD` endpoint retrieves up to 500 genuine five-minute candles from Twelve Data and runs the same SMA(20), SMA(50), RSI(14), and MACD rule engine over historical prefixes. Each signal is evaluated against the close three candles (15 minutes) later. The response includes trade count, wins/losses/breakeven, win rate, profit factor, compounded net return, maximum drawdown, and individual simulated trades.
+
+This is a historical simulation, not an executed-trading record or a trained machine-learning model. It excludes spread, slippage, fees, latency, and position sizing. Signals can overlap, so the reported compounded return is a research metric rather than a portfolio-equity forecast. Results depend on the available provider history and should not be treated as a guarantee of future performance.
