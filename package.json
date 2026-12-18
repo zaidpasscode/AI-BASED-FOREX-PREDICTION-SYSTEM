@@ -9,7 +9,8 @@
     "client:dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "wrangler d1 migrations apply ai-forex-prediction-db --remote && wrangler deploy"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
@@ -26,6 +27,8 @@
     "google-auth-library": "latest"
   },
   "devDependencies": {
-    "concurrently": "latest"
+    "concurrently": "latest",
+    "@cloudflare/vite-plugin": "latest",
+    "wrangler": "latest"
   }
 }
