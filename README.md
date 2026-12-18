@@ -7,7 +7,8 @@ A responsive React dashboard and Express API for a final-year academic project. 
 - SQLite user database and JWT-protected API.
 - Five-minute FX candles from Twelve Data (requires an API key).
 - BUY / SELL / HOLD technical signals based on SMA(20), SMA(50), Wilder RSI(14), and MACD(12,26,9) confirmation.
-- Confidence is a capped heuristic confluence score, not a statistically calibrated probability. Repeated refreshes of the same five-minute candle are deduplicated in signal history.\n- Forward outcome evaluation: BUY/SELL signals are checked against the actual close three five-minute candles later (15-minute horizon), with directional return and WIN/LOSS/BREAKEVEN recorded. HOLD/WAIT are excluded from the win-rate denominator.
+- Confidence is a capped heuristic confluence score, not a statistically calibrated probability. Repeated refreshes of the same five-minute candle are deduplicated in signal history.
+- Forward outcome evaluation: BUY/SELL signals are checked against the actual close three five-minute candles later (15-minute horizon), with directional return and WIN/LOSS/BREAKEVEN recorded. HOLD/WAIT are excluded from the win-rate denominator.
 - Responsive dark navy/black and gold interface.
 
 ## Run locally
@@ -29,7 +30,8 @@ No market values are fabricated. If Twelve Data is not configured or the provide
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `GET /api/auth/me` (Bearer token)
-- `GET /api/market?symbol=EURUSD` (Bearer token; symbols use EURUSD format)\n- `GET /api/signals/history?symbol=EUR/USD` (Bearer token; latest 100 saved records and 15-minute outcome statistics)
+- `GET /api/market?symbol=EURUSD` (Bearer token; symbols use EURUSD format)
+- `GET /api/signals/history?symbol=EUR/USD` (Bearer token; latest 100 saved records and 15-minute outcome statistics)
 
 ## Important
 Educational decision-support software only. Signals are not financial advice and do not guarantee future market movements.
