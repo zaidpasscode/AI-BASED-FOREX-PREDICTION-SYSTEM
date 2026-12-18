@@ -41,3 +41,8 @@ Educational decision-support software only. Signals are not financial advice and
 The authenticated `GET /api/backtest?symbol=EUR/USD` endpoint retrieves up to 500 genuine five-minute candles from Twelve Data and runs the same SMA(20), SMA(50), RSI(14), and MACD rule engine over historical prefixes. Each signal is evaluated against the close three candles (15 minutes) later. The response includes trade count, wins/losses/breakeven, win rate, profit factor, compounded net return, maximum drawdown, and individual simulated trades.
 
 This is a historical simulation, not an executed-trading record or a trained machine-learning model. It excludes spread, slippage, fees, latency, and position sizing. Signals can overlap, so the reported compounded return is a research metric rather than a portfolio-equity forecast. Results depend on the available provider history and should not be treated as a guarantee of future performance.
+
+
+### Google OAuth environment configuration
+
+Create a **Web application** OAuth client in Google Cloud and configure the deployed website's exact origin under Authorized JavaScript origins. The current Google Identity Services integration uses a JavaScript callback, so an Authorized redirect URI is not required. Set both `GOOGLE_CLIENT_ID` (backend runtime) and `VITE_GOOGLE_CLIENT_ID` (frontend build environment) to the same Web Client ID. The frontend variable must be present when the production frontend is built; rebuild and redeploy after changing it. Keep credentials and private secrets out of Git. While the OAuth consent screen is in Testing mode, only accounts added as test users can sign in. See Google's [Sign in with Google setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
