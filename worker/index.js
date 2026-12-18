@@ -1,0 +1,137 @@
+import bcrypt from "bcryptjs";
+import { calculateIndicators } from "../server/indicators.js";
+import { runBacktest } from "../server/backtest.js";
+import { evaluateSignal } from "../server/performance.js";
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+const text = (value) => String(value ?? "").trim();
+const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4-value.length%4)%4)), c => c.charCodeAt(0));
+async function signToken(user, secret) {
+  const header = base64url(new TextEncoder().encode(JSON.stringify({alg:"HS256",typ:"JWT"})));
+  const payload = base64url(new TextEncoder().encode(JSON.stringify({id:user.id,email:user.email,name:user.name,exp:Math.floor(Date.now()/1000)+604800})));
+  const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(header+"."+payload));
+  return header+"."+payload+"."+base64url(signature);
+}
+async function verifyToken(token, secret) {
+  const [header,payload,signature] = String(token||"").split(".");
+  if(!header||!payload||!signature) throw new Error("Invalid token");
+  const h=JSON.parse(new TextDecoder().decode(fromBase64url(header)));
+  const p=JSON.parse(new TextDecoder().decode(fromBase64url(payload)));
+  if(h.alg!=="HS256"||!p.exp||p.exp<=Math.floor(Date.now()/1000)) throw new Error("Expired token");
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  if(!await crypto.subtle.verify("HMAC",key,fromBase64url(signature),new TextEncoder().encode(header+"."+payload))) throw new Error("Invalid signature");
+  return p;
+}
+async function googleIdentity(credential, clientId) {
+  const parts=String(credential||"").split(".");
+  if(parts.length!==3) throw new Error("Invalid Google credential");
+  const header=JSON.parse(new TextDecoder().decode(fromBase64url(parts[0])));
+  const claims=JSON.parse(new TextDecoder().decode(fromBase64url(parts[1])));
+  if(header.alg!=="RS256"||!header.kid) throw new Error("Unsupported Google credential");
+  const keys=await fetch("https://www.googleapis.com/oauth2/v3/certs").then(r=>{if(!r.ok)throw new Error("Google verification unavailable");return r.json()});
+  const jwk=keys.keys?.find(k=>k.kid===header.kid);
+  if(!jwk) throw new Error("Google signing key not found");
+  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,fromBase64url(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]));
+  const now=Math.floor(Date.now()/1000);
+  if(!valid||claims.aud!==clientId||!["accounts.google.com","https://accounts.google.com"].includes(claims.iss)||claims.exp<=now||claims.iat>now+60||!claims.email_verified||!claims.sub||!claims.email) throw new Error("Google identity verification failed");
+  return claims;
+}
+const publicUser=u=>({id:u.id,name:u.name,email:u.email});
+async function requireUser(request, env) {
+  const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
+  return verifyToken(token,env.JWT_SECRET);
+}
+async function marketCandles(symbol, key, outputsize="100") {
+  const url=new URL("https://api.twelvedata.com/time_series");
+  url.search=new URLSearchParams({symbol:symbol.slice(0,3)+"/"+symbol.slice(3),interval:"5min",outputsize,apikey:key});
+  const response=await fetch(url);
+  const data=await response.json();
+  if(!response.ok||data.status==="error"||!Array.isArray(data.values)) throw new Error(data.message||"Market provider returned no candles");
+  return data.values.slice().reverse().map(v=>({time:v.datetime.slice(11,16),datetime:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));
+}
+async function api(request, env) {
+  const url=new URL(request.url), path=url.pathname, method=request.method;
+  const body=method==="POST"?await request.json().catch(()=>({})): {};
+  if(path==="/api/health"&&method==="GET") return json({ok:true,service:"AI Forex Worker",database:"configured"});
+  if(path==="/api/auth/register"&&method==="POST") {
+    const name=text(body.name), email=text(body.email).toLowerCase(), password=String(body.password||"");
+    if(!name||!/^\S+@\S+\.\S+$/.test(email)||password.length<8||password.length>128) return json({error:"Enter your name, valid email and password (8–128 characters)"},400);
+    const hash=await bcrypt.hash(password,12);
+    try {
+      const result=await env.DB.prepare("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)").bind(name,email,hash).run();
+      const user={id:Number(result.meta.last_row_id),name,email};
+      return json({token:await signToken(user,env.JWT_SECRET),user});
+    } catch(e) { return json({error:/unique/i.test(e.message)?"An account with this email already exists":"Could not create account"},400); }
+  }
+  if(path==="/api/auth/login"&&method==="POST") {
+    const email=text(body.email).toLowerCase();
+    const user=await env.DB.prepare("SELECT id,name,email,password_hash FROM users WHERE email=?").bind(email).first();
+    if(!user||!user.password_hash||!await bcrypt.compare(String(body.password||""),user.password_hash)) return json({error:"Incorrect email or password"},401);
+    return json({token:await signToken(user,env.JWT_SECRET),user:publicUser(user)});
+  }
+  if(path==="/api/auth/google"&&method==="POST") {
+    if(!env.GOOGLE_CLIENT_ID) return json({error:"Google sign-in is not configured yet"},503);
+    try {
+      const claims=await googleIdentity(body.credential,env.GOOGLE_CLIENT_ID);
+      const email=text(claims.email).toLowerCase();
+      let user=await env.DB.prepare("SELECT id,name,email,google_id,password_hash FROM users WHERE email=?").bind(email).first();
+      if(user&&user.google_id&&user.google_id!==claims.sub) return json({error:"This email is linked to a different Google account"},409);
+      if(!user) {
+        const result=await env.DB.prepare("INSERT INTO users(name,email,google_id) VALUES(?,?,?)").bind(claims.name||email.split("@")[0],email,claims.sub).run();
+        user={id:Number(result.meta.last_row_id),name:claims.name||email.split("@")[0],email};
+      } else if(!user.google_id) await env.DB.prepare("UPDATE users SET google_id=? WHERE id=?").bind(claims.sub,user.id).run();
+      return json({token:await signToken(user,env.JWT_SECRET),user:publicUser(user)});
+    } catch { return json({error:"Google identity verification failed"},401); }
+  }
+  if(path==="/api/auth/me"&&method==="GET") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
+    return user?json({user}):json({error:"User not found"},404);
+  }
+  let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+  if(path==="/api/signals/history"&&method==="GET") {
+    const symbol=text(url.searchParams.get("symbol")||"EUR/USD");
+    const rows=await env.DB.prepare("SELECT id,symbol,action,confidence,price,trend,rsi,reason,created_at,candle_time,outcome,exit_price,return_pct,evaluated_at FROM signal_history WHERE user_id=? AND symbol=? ORDER BY id DESC LIMIT 100").bind(identity.id,symbol).all();
+    const stats=await env.DB.prepare("SELECT COUNT(*) AS evaluated,SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END) AS wins,SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END) AS losses,SUM(CASE WHEN outcome='BREAKEVEN' THEN 1 ELSE 0 END) AS breakeven FROM signal_history WHERE user_id=? AND symbol=? AND outcome IN ('WIN','LOSS','BREAKEVEN')").bind(identity.id,symbol).first();
+    const wins=stats.wins||0,losses=stats.losses||0,scored=wins+losses;
+    return json({signals:rows.results||[],performance:{evaluated:stats.evaluated||0,wins,losses,breakeven:stats.breakeven||0,winRate:scored?Number((wins/scored*100).toFixed(1)):null,horizonMinutes:15}});
+  }
+  if(path==="/api/market"&&method==="GET"||path==="/api/backtest"&&method==="GET") {
+    if(!env.TWELVEDATA_API_KEY) return json({error:"Market data is not configured. Add TWELVEDATA_API_KEY in Worker secrets."},503);
+    const raw=text(url.searchParams.get("symbol")||"EUR/USD").replace("/","");
+    if(!/^[A-Z]{6}$/.test(raw)) return json({error:"Unsupported currency pair"},400);
+    const pair=raw.slice(0,3)+"/"+raw.slice(3);
+    try {
+      const candles=await marketCandles(raw,env.TWELVEDATA_API_KEY,path==="/api/backtest"?"500":"100");
+      if(path==="/api/backtest") return json({symbol:pair,source:"Twelve Data historical candles",candleCount:candles.length,interval:"5min",...runBacktest(candles)});
+      const last=candles.at(-1), signal=calculateIndicators(candles);
+      const pending=await env.DB.prepare("SELECT id,action,price,candle_time FROM signal_history WHERE user_id=? AND symbol=? AND outcome IS NULL AND action IN ('BUY','SELL') AND candle_time IS NOT NULL").bind(identity.id,pair).all();
+      const byTime=new Map(candles.map((c,i)=>[c.datetime,i]));
+      for(const record of pending.results||[]) {
+        const index=byTime.get(record.candle_time), exit=index===undefined?null:candles[index+3];
+        if(exit) {
+          const outcome=evaluateSignal(record.action,record.price,exit.close);
+          await env.DB.prepare("UPDATE signal_history SET outcome=?,exit_price=?,return_pct=?,evaluated_at=CURRENT_TIMESTAMP WHERE id=? AND outcome IS NULL").bind(outcome.outcome,exit.close,outcome.returnPct,record.id).run();
+        }
+      }
+      await env.DB.prepare("INSERT OR IGNORE INTO signal_history(user_id,symbol,action,confidence,price,trend,rsi,reason,candle_time) VALUES(?,?,?,?,?,?,?,?,?)").bind(identity.id,pair,signal.action,signal.confidence,last.close,signal.trend||"Unknown",signal.rsi??null,signal.reason,last.datetime).run();
+      return json({symbol:pair,price:last.close,candles,signal,source:"Twelve Data",updatedAt:new Date().toISOString()});
+    } catch(e) { return json({error:"Unable to retrieve market data: "+e.message},502); }
+  }
+  return json({error:"Not found"},404);
+}
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url);
+    if(url.pathname.startsWith("/api/")) {
+      try { return await api(request,env); }
+      catch(error) { console.error("API error",error); return json({error:"Unexpected server error"},500); }
+    }
+    return env.ASSETS.fetch(request);
+  }
+};
