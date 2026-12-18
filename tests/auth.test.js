@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 
 const port = 43179;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -75,7 +75,7 @@ test('registration creates a user and stores a bcrypt password hash', async () =
   assert.ok(result.body.token);
   assert.equal('password' in result.body.user, false);
 
-  const db = new Database(dbPath, { readonly: true });
+  const db = new DatabaseSync(dbPath, { readOnly: true });
   const stored = db.prepare('SELECT name, email, password_hash FROM users WHERE email = ?').get(email);
   db.close();
 
