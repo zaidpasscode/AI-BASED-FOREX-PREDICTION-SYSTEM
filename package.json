@@ -10,7 +10,7 @@
     "build": "vite build",
     "start": "node server/index.js",
     "test": "node --test",
-    "deploy": "wrangler d1 migrations apply ai-forex-prediction-db --remote && wrangler deploy"
+    "deploy": "cf deploy"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "concurrently": "latest",
-    "@cloudflare/vite-plugin": "latest",
-    "wrangler": "latest"
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "cf": "latest"
   }
 }
