@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ai-based-forex-prediction-system",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ai-forex-prediction-db",
+      "database_id": "fb5d6e90-478b-4b2f-afa8-b9ce8c50c4f1",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
