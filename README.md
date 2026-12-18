@@ -1,0 +1,35 @@
+# AI Based Forex Trading Signals Prediction System
+
+A responsive React dashboard and Express API for a final-year academic project. It includes account registration/login, SQLite persistence, genuine FX candle retrieval through Twelve Data, a live-updating price chart, and an explainable technical signal engine.
+
+## Features
+- Email/password registration and login; passwords hashed with bcrypt.
+- SQLite user database and JWT-protected API.
+- Five-minute FX candles from Twelve Data (requires an API key).
+- BUY / SELL / HOLD technical signals based on SMA(20), SMA(50), and RSI(14).
+- Confidence is a heuristic score, not a statistically calibrated probability.
+- Responsive dark navy/black and gold interface.
+
+## Run locally
+1. Install Node.js 20 or newer.
+2. Copy `.env.example` to `.env` and set a strong `JWT_SECRET`.
+3. Add a valid `TWELVEDATA_API_KEY` to enable genuine market candles.
+4. Run `npm install`.
+5. Run `npm run dev`; open the Vite URL printed in the terminal.
+
+For production: `npm run build` then `npm start`. Configure environment variables and persistent disk storage on your host.
+
+## Google sign-in
+The API verifies Google ID tokens at `POST /api/auth/google`. Set `GOOGLE_CLIENT_ID` to a Google OAuth Web client ID and implement a Google Identity Services button on the client using that same client ID. Do not commit OAuth secrets or API keys.
+
+## Market data and academic integrity
+No market values are fabricated. If Twelve Data is not configured or the provider fails, the API returns an error rather than inventing prices. The initial prediction engine is an explainable technical-indicator rules engine, not a trained machine-learning model. Its confidence score is heuristic and should not be presented as a probability of profit. Add historical backtesting, out-of-sample evaluation, spread/slippage modelling, and risk controls before making performance claims.
+
+## API
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `GET /api/auth/me` (Bearer token)
+- `GET /api/market?symbol=EURUSD` (Bearer token; symbols use EURUSD format)
+
+## Important
+Educational decision-support software only. Signals are not financial advice and do not guarantee future market movements.
