@@ -1,4 +1,4 @@
-name: Authentication tests
+name: Project verification
 
 on:
   push:
@@ -7,7 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  auth-tests:
+  server-tests:
+    name: Server syntax and tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -18,7 +19,26 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Run authentication tests
+      - name: Check server JavaScript syntax
+        run: |
+          node --check server/index.js
+          node --check server/indicators.js
+          node --check server/backtest.js
+          node --check server/performance.js
+      - name: Run automated tests
         run: npm test
+
+  frontend-build:
+    name: Frontend production build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
       - name: Build frontend
         run: npm run build
