@@ -21,7 +21,6 @@
     "express": "latest",
     "cors": "latest",
     "dotenv": "latest",
-    "better-sqlite3": "latest",
     "bcryptjs": "latest",
     "jsonwebtoken": "latest",
     "google-auth-library": "latest"
