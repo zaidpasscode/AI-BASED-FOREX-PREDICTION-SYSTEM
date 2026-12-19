@@ -24,7 +24,7 @@ For production: `npm run build` then `npm start`. Configure environment variable
 The API verifies Google ID tokens at `POST /api/auth/google`. Set `GOOGLE_CLIENT_ID` to a Google OAuth Web client ID and implement a Google Identity Services button on the client using that same client ID. Do not commit OAuth secrets or API keys.
 
 ## Market data and academic integrity
-No market values are fabricated. If Twelve Data is not configured or the provider fails, the API returns an error rather than inventing prices. The prediction engine is an explainable technical-indicator rules engine, not a trained machine-learning model. It requires at least 60 valid candles and returns HOLD when trend and momentum filters disagree. Unit tests cover insufficient history, invalid prices, and rising/falling series. Its confidence score is heuristic and should not be presented as a probability of profit. The live forward evaluator is an observational paper-evaluation measure, not a historical backtest. It does not include bid/ask spread, slippage, execution latency, transaction costs, or risk sizing. A win rate is shown only after outcomes have matured; it is not a guarantee of future performance.
+No market values are fabricated. If BiQuote is unavailable or does not return enough valid candles, the API returns an error rather than inventing prices. The prediction engine is an explainable technical-indicator rules engine, not a trained machine-learning model. It requires at least 60 valid candles and returns HOLD when trend and momentum filters disagree. Unit tests cover insufficient history, invalid prices, and rising/falling series. Its confidence score is heuristic and should not be presented as a probability of profit. The live forward evaluator is an observational paper-evaluation measure, not a historical backtest. It does not include bid/ask spread, slippage, execution latency, transaction costs, or risk sizing. A win rate is shown only after outcomes have matured; it is not a guarantee of future performance.
 
 ## API
 - `POST /api/auth/register`
@@ -38,7 +38,7 @@ Educational decision-support software only. Signals are not financial advice and
 
 ## Historical backtesting
 
-The authenticated `GET /api/backtest?symbol=EUR/USD` endpoint retrieves up to 500 genuine five-minute candles from Twelve Data and runs the same SMA(20), SMA(50), RSI(14), and MACD rule engine over historical prefixes. Each signal is evaluated against the close three candles (15 minutes) later. The response includes trade count, wins/losses/breakeven, win rate, profit factor, compounded net return, maximum drawdown, and individual simulated trades.
+The authenticated `GET /api/backtest?symbol=EUR/USD` endpoint retrieves up to 500 genuine five-minute candles from BiQuote and runs the same SMA(20), SMA(50), RSI(14), and MACD rule engine over historical prefixes. Each signal is evaluated against the close three candles (15 minutes) later. The response includes trade count, wins/losses/breakeven, win rate, profit factor, compounded net return, maximum drawdown, and individual simulated trades.
 
 This is a historical simulation, not an executed-trading record or a trained machine-learning model. It excludes spread, slippage, fees, latency, and position sizing. Signals can overlap, so the reported compounded return is a research metric rather than a portfolio-equity forecast. Results depend on the available provider history and should not be treated as a guarantee of future performance.
 
