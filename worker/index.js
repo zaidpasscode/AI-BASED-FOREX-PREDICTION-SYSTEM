@@ -183,7 +183,7 @@ async function api(request, env) {
     return json({watchlist:rows.results||[]});
   }
   if(path==="/api/watchlist"&&method==="POST") {
-    const symbol=text(body.symbol).toUpperCase();
+    const symbol=text(body.symbol).toUpperCase().replace("/","");
     if(!validSymbol(symbol)) return json({error:"Choose a supported Forex pair or XAU/USD"},400);
     const normalized=symbol==="XAUUSD"?"XAU/USD":symbol.slice(0,3)+"/"+symbol.slice(3);
     await env.DB.prepare("INSERT OR IGNORE INTO watchlist(user_id,symbol) VALUES(?,?)").bind(identity.id,normalized).run();
@@ -191,7 +191,7 @@ async function api(request, env) {
     return json({watchlist:rows.results||[]});
   }
   if(path==="/api/watchlist"&&method==="DELETE") {
-    const symbol=text(url.searchParams.get("symbol")).toUpperCase();
+    const symbol=text(url.searchParams.get("symbol")).toUpperCase().replace("/","");
     if(!validSymbol(symbol)) return json({error:"Invalid watchlist pair"},400);
     const normalized=symbol==="XAUUSD"?"XAU/USD":symbol.slice(0,3)+"/"+symbol.slice(3);
     await env.DB.prepare("DELETE FROM watchlist WHERE user_id=? AND symbol=?").bind(identity.id,normalized).run();
