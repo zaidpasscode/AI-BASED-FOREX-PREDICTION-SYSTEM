@@ -85,7 +85,7 @@ function buildTradeLevels(signal,candles,pair) {
 }
 async function api(request, env) {
   const url=new URL(request.url), path=url.pathname, method=request.method;
-  const body=method==="POST"?await request.json().catch(()=>({})): {};
+  const body=["POST","PUT","PATCH"].includes(method)?await request.json().catch(()=>({})): {};
   if(path==="/api/health"&&method==="GET") return json({ok:true,service:"AI Forex Worker",database:"configured"});
   if(path==="/api/auth/register"&&method==="POST") {
     const name=text(body.name), email=text(body.email).toLowerCase(), password=String(body.password||"");
