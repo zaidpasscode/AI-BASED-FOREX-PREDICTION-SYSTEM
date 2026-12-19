@@ -46,13 +46,24 @@ async function requireUser(request, env) {
   const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   return verifyToken(token,env.JWT_SECRET);
 }
-async function marketCandles(symbol, key, outputsize="100") {
-  const url=new URL("https://api.twelvedata.com/time_series");
-  url.search=new URLSearchParams({symbol:symbol.slice(0,3)+"/"+symbol.slice(3),interval:"5min",outputsize,apikey:key});
-  const response=await fetch(url);
-  const data=await response.json();
-  if(!response.ok||data.status==="error"||!Array.isArray(data.values)) throw new Error(data.message||"Market provider returned no candles");
-  return data.values.slice().reverse().map(v=>({time:v.datetime.slice(11,16),datetime:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));
+async function marketCandles(symbol, outputsize="100") {
+  const limit=Math.max(60,Math.min(288,Number(outputsize)||100));
+  const url=new URL(`https://biquote.io/api/${encodeURIComponent(symbol)}/ohlc`);
+  url.search=new URLSearchParams({interval:"5m",limit:String(limit)});
+  const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12000)});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!Array.isArray(data?.bars)) {
+    const message=data?.message||data?.error||`BiQuote returned HTTP ${response.status}`;
+    throw new Error(message);
+  }
+  const candles=data.bars.slice().reverse().map(v=>{
+    const datetime=String(v.openTime||"");
+    const values=[v.open,v.high,v.low,v.close].map(Number);
+    if(!datetime||values.some(n=>!Number.isFinite(n)||n<=0)) return null;
+    return {time:datetime.slice(11,16),datetime,open:values[0],high:values[1],low:values[2],close:values[3],isOpen:Boolean(v.isOpen)};
+  }).filter(Boolean);
+  if(candles.length<60) throw new Error(`BiQuote returned only ${candles.length} valid five-minute candles; at least 60 are required`);
+  return candles;
 }
 async function api(request, env) {
   const url=new URL(request.url), path=url.pathname, method=request.method;
@@ -102,13 +113,12 @@ async function api(request, env) {
     return json({signals:rows.results||[],performance:{evaluated:stats.evaluated||0,wins,losses,breakeven:stats.breakeven||0,winRate:scored?Number((wins/scored*100).toFixed(1)):null,horizonMinutes:15}});
   }
   if(path==="/api/market"&&method==="GET"||path==="/api/backtest"&&method==="GET") {
-    if(!env.TWELVEDATA_API_KEY) return json({error:"Market data is not configured. Add TWELVEDATA_API_KEY in Worker secrets."},503);
     const raw=text(url.searchParams.get("symbol")||"EUR/USD").replace("/","");
     if(!/^[A-Z]{6}$/.test(raw)) return json({error:"Unsupported currency pair"},400);
     const pair=raw.slice(0,3)+"/"+raw.slice(3);
     try {
-      const candles=await marketCandles(raw,env.TWELVEDATA_API_KEY,path==="/api/backtest"?"500":"100");
-      if(path==="/api/backtest") return json({symbol:pair,source:"Twelve Data historical candles",candleCount:candles.length,interval:"5min",...runBacktest(candles)});
+      const candles=await marketCandles(raw,path==="/api/backtest"?"288":"100");
+      if(path==="/api/backtest") return json({symbol:pair,source:"BiQuote historical candles",candleCount:candles.length,interval:"5min",...runBacktest(candles)});
       const last=candles.at(-1), signal=calculateIndicators(candles);
       const pending=await env.DB.prepare("SELECT id,action,price,candle_time FROM signal_history WHERE user_id=? AND symbol=? AND outcome IS NULL AND action IN ('BUY','SELL') AND candle_time IS NOT NULL").bind(identity.id,pair).all();
       const byTime=new Map(candles.map((c,i)=>[c.datetime,i]));
@@ -120,7 +130,7 @@ async function api(request, env) {
         }
       }
       await env.DB.prepare("INSERT OR IGNORE INTO signal_history(user_id,symbol,action,confidence,price,trend,rsi,reason,candle_time) VALUES(?,?,?,?,?,?,?,?,?)").bind(identity.id,pair,signal.action,signal.confidence,last.close,signal.trend||"Unknown",signal.rsi??null,signal.reason,last.datetime).run();
-      return json({symbol:pair,price:last.close,candles,signal,source:"Twelve Data",updatedAt:new Date().toISOString()});
+      return json({symbol:pair,price:last.close,candles,signal,source:"BiQuote",updatedAt:new Date().toISOString()});
     } catch(e) { return json({error:"Unable to retrieve market data: "+e.message},502); }
   }
   return json({error:"Not found"},404);
