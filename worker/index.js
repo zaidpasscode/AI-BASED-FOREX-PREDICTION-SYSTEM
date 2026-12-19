@@ -6,6 +6,38 @@ import { evaluateSignal } from "../server/performance.js";
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
 });
+let rateLimitCalls = 0;
+async function enforceAuthRateLimit(request, env, limit, windowSeconds) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const route = new URL(request.url).pathname;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.JWT_SECRET + "|" + ip + "|" + route));
+  const keyHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = Math.floor(now / windowSeconds) * windowSeconds;
+  const row = await env.DB.prepare(`INSERT INTO auth_rate_limits(key_hash,window_start,attempts,updated_at)
+    VALUES(?,?,1,CURRENT_TIMESTAMP)
+    ON CONFLICT(key_hash) DO UPDATE SET
+      attempts=CASE WHEN auth_rate_limits.window_start=excluded.window_start THEN auth_rate_limits.attempts+1 ELSE 1 END,
+      window_start=excluded.window_start,
+      updated_at=CURRENT_TIMESTAMP
+    RETURNING attempts`).bind(keyHash, windowStart).first();
+  rateLimitCalls++;
+  if (rateLimitCalls % 100 === 0) {
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE updated_at < datetime('now','-2 days')").run();
+  }
+  return Number(row?.attempts || 0) <= limit;
+}
+function secureResponse(response, isHtml = false) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  headers.set("Strict-Transport-Security", "max-age=31536000");
+  if (isHtml) headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://accounts.google.com https://www.googleapis.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 const text = (value) => String(value ?? "").trim();
 const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4-value.length%4)%4)), c => c.charCodeAt(0));
@@ -85,6 +117,17 @@ function buildTradeLevels(signal,candles,pair) {
 }
 async function api(request, env) {
   const url=new URL(request.url), path=url.pathname, method=request.method;
+  if (["POST","PUT","PATCH","DELETE"].includes(method)) {
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) return json({error:"Cross-origin request blocked"},403);
+    if (request.headers.get("sec-fetch-site") === "cross-site") return json({error:"Cross-origin request blocked"},403);
+  }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 1200000) return json({error:"Request body is too large"},413);
+  if (["POST","PUT","PATCH"].includes(method) && request.headers.get("content-type") && !request.headers.get("content-type").toLowerCase().includes("application/json")) return json({error:"Requests must use JSON"},415);
+  if (path === "/api/auth/login" && method === "POST" && !await enforceAuthRateLimit(request,env,10,900)) return json({error:"Too many sign-in attempts. Please wait 15 minutes and try again."},429);
+  if (path === "/api/auth/register" && method === "POST" && !await enforceAuthRateLimit(request,env,5,3600)) return json({error:"Too many account creation attempts. Please try again later."},429);
+  if (path === "/api/auth/google" && method === "POST" && !await enforceAuthRateLimit(request,env,20,900)) return json({error:"Too many Google sign-in attempts. Please wait and try again."},429);
   const body=["POST","PUT","PATCH"].includes(method)?await request.json().catch(()=>({})): {};
   if(path==="/api/health"&&method==="GET") return json({ok:true,service:"AI Forex Worker",database:"configured"});
   if(path==="/api/auth/register"&&method==="POST") {
@@ -259,9 +302,11 @@ export default {
   async fetch(request,env) {
     const url=new URL(request.url);
     if(url.pathname.startsWith("/api/")) {
-      try { return await api(request,env); }
-      catch(error) { console.error("API error",error); return json({error:"Unexpected server error"},500); }
+      try { return secureResponse(await api(request,env)); }
+      catch(error) { console.error("API error",error); return secureResponse(json({error:"Unexpected server error"},500)); }
     }
-    return env.ASSETS.fetch(request);
+    const response = await env.ASSETS.fetch(request);
+    const isHtml = (response.headers.get("content-type") || "").includes("text/html");
+    return secureResponse(response,isHtml);
   }
 };
