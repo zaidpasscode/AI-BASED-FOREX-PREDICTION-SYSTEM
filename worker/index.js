@@ -135,7 +135,7 @@ async function api(request, env) {
     const dataUrl=String(body.dataUrl||"");
     const match=/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     if(!match) return json({error:"Choose a PNG, JPEG or WebP image"},400);
-    if(match[1].length>950000) return json({error:"Compressed profile pictures must be 700 KB or smaller"},400);
+    if(match[1].length>1000000) return json({error:"Compressed profile picture exceeds the storage limit"},400);
     await env.DB.prepare("UPDATE users SET avatar_data=? WHERE id=?").bind(dataUrl,identity.id).run();
     return json({ok:true,message:"Profile picture saved"});
   }
