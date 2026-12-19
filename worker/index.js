@@ -117,7 +117,7 @@ async function api(request, env) {
   if(path==="/api/auth/me"&&method==="GET") {
     let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
     const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
-    return user?json({user}):json({error:"User not found"},404);
+    return user?json({user,isAdmin:Boolean(env.ADMIN_EMAIL&&user.email.toLowerCase()===env.ADMIN_EMAIL.toLowerCase())}):json({error:"User not found"},404);
   }
   if(path==="/api/profile"&&method==="PUT") {
     let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
@@ -127,7 +127,63 @@ async function api(request, env) {
     const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
     return json({user});
   }
+  if(path==="/api/profile/password"&&method==="POST") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    const currentPassword=String(body.currentPassword||""),newPassword=String(body.newPassword||"");
+    if(newPassword.length<8||newPassword.length>128) return json({error:"New password must be 8–128 characters"},400);
+    const user=await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(identity.id).first();
+    if(!user?.password_hash) return json({error:"This account uses Google sign-in. Change its password through your Google account."},400);
+    if(!await bcrypt.compare(currentPassword,user.password_hash)) return json({error:"Current password is incorrect"},401);
+    if(currentPassword===newPassword) return json({error:"Choose a different new password"},400);
+    const hash=await bcrypt.hash(newPassword,12);
+    await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(hash,identity.id).run();
+    return json({ok:true,message:"Password changed. Sign in again on your other devices."});
+  }
   let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+  const validSymbol=value=>{
+    const symbol=text(value).toUpperCase().replace("/","");
+    const currencies=["USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"];
+    return symbol==="XAUUSD"||(/^[A-Z]{6}$/.test(symbol)&&currencies.includes(symbol.slice(0,3))&&currencies.includes(symbol.slice(3))&&symbol.slice(0,3)!==symbol.slice(3));
+  };
+  if(path==="/api/watchlist"&&method==="GET") {
+    const rows=await env.DB.prepare("SELECT symbol,created_at FROM watchlist WHERE user_id=? ORDER BY created_at DESC").bind(identity.id).all();
+    return json({watchlist:rows.results||[]});
+  }
+  if(path==="/api/watchlist"&&method==="POST") {
+    const symbol=text(body.symbol).toUpperCase();
+    if(!validSymbol(symbol)) return json({error:"Choose a supported Forex pair or XAU/USD"},400);
+    const normalized=symbol==="XAUUSD"?"XAU/USD":symbol.slice(0,3)+"/"+symbol.slice(3);
+    await env.DB.prepare("INSERT OR IGNORE INTO watchlist(user_id,symbol) VALUES(?,?)").bind(identity.id,normalized).run();
+    const rows=await env.DB.prepare("SELECT symbol,created_at FROM watchlist WHERE user_id=? ORDER BY created_at DESC").bind(identity.id).all();
+    return json({watchlist:rows.results||[]});
+  }
+  if(path==="/api/watchlist"&&method==="DELETE") {
+    const symbol=text(url.searchParams.get("symbol")).toUpperCase();
+    if(!validSymbol(symbol)) return json({error:"Invalid watchlist pair"},400);
+    const normalized=symbol==="XAUUSD"?"XAU/USD":symbol.slice(0,3)+"/"+symbol.slice(3);
+    await env.DB.prepare("DELETE FROM watchlist WHERE user_id=? AND symbol=?").bind(identity.id,normalized).run();
+    const rows=await env.DB.prepare("SELECT symbol,created_at FROM watchlist WHERE user_id=? ORDER BY created_at DESC").bind(identity.id).all();
+    return json({watchlist:rows.results||[]});
+  }
+  if(path==="/api/notifications"&&method==="GET") {
+    const rows=await env.DB.prepare("SELECT id,symbol,type,title,message,created_at,read_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50").bind(identity.id).all();
+    return json({notifications:rows.results||[],unread:(rows.results||[]).filter(row=>!row.read_at).length});
+  }
+  if(path==="/api/notifications/read"&&method==="POST") {
+    await env.DB.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL").bind(identity.id).run();
+    return json({ok:true});
+  }
+  if(path==="/api/admin/summary"&&method==="GET") {
+    const accountEmail=text(identity.email).toLowerCase(),adminEmail=text(env.ADMIN_EMAIL).toLowerCase();
+    if(!adminEmail||accountEmail!==adminEmail) return json({error:"Administrator access is not enabled for this account"},403);
+    const [users,signals,watchlists,latest]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS total FROM users").first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM signal_history").first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM watchlist").first(),
+      env.DB.prepare("SELECT symbol,action,confidence,created_at FROM signal_history ORDER BY id DESC LIMIT 10").all()
+    ]);
+    return json({users:users.total||0,signals:signals.total||0,watchlistEntries:watchlists.total||0,recentSignals:latest.results||[]});
+  }
   if(path==="/api/signals/history"&&method==="GET") {
     const symbol=text(url.searchParams.get("symbol")||"EUR/USD");
     const rows=await env.DB.prepare("SELECT id,symbol,action,confidence,price,trend,rsi,reason,created_at,candle_time,outcome,exit_price,return_pct,evaluated_at FROM signal_history WHERE user_id=? AND symbol=? ORDER BY id DESC LIMIT 100").bind(identity.id,symbol).all();
@@ -161,6 +217,10 @@ async function api(request, env) {
       }
       await env.DB.prepare("INSERT OR IGNORE INTO signal_history(user_id,symbol,action,confidence,price,trend,rsi,reason,candle_time) VALUES(?,?,?,?,?,?,?,?,?)").bind(identity.id,pair,signal.action,signal.confidence,last.close,signal.trend||"Unknown",signal.rsi??null,signal.reason,last.datetime).run();
       const tradeLevels=buildTradeLevels(signal,signalCandles,pair);
+      if(["BUY","SELL"].includes(signal.action)) {
+        const watched=await env.DB.prepare("SELECT 1 FROM watchlist WHERE user_id=? AND symbol=?").bind(identity.id,pair).first();
+        if(watched) await env.DB.prepare("INSERT OR IGNORE INTO notifications(user_id,symbol,type,title,message,candle_time) VALUES(?,?,?,?,?,?)").bind(identity.id,pair,signal.action,pair+" "+signal.action+" signal",signal.reason,last.datetime).run();
+      }
       return json({symbol:pair,price:last.close,candles:chartCandles,chartInterval,signalInterval:"5m",signal,tradeLevels,source:"BiQuote",updatedAt:new Date().toISOString()});
     } catch(e) { return json({error:"Unable to retrieve market data: "+e.message},502); }
   }
