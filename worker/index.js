@@ -65,6 +65,21 @@ async function marketCandles(symbol, outputsize="100") {
   if(candles.length<60) throw new Error(`BiQuote returned only ${candles.length} valid five-minute candles; at least 60 are required`);
   return candles;
 }
+function buildTradeLevels(signal,candles,pair) {
+  if(!["BUY","SELL"].includes(signal.action)||candles.length<15) return null;
+  const recent=candles.slice(-14);
+  const ranges=recent.map((c,i)=>{
+    const previous=candles[candles.length-14+i-1]?.close ?? c.open;
+    return Math.max(c.high-c.low,Math.abs(c.high-previous),Math.abs(c.low-previous));
+  });
+  const atr=ranges.reduce((sum,value)=>sum+value,0)/ranges.length;
+  if(!Number.isFinite(atr)||atr<=0) return null;
+  const entry=candles.at(-1).close, risk=atr*1.5, reward=risk*2;
+  const decimals=pair==="XAU/USD"?2:pair.endsWith("JPY")?3:5;
+  const round=value=>Number(value.toFixed(decimals));
+  const buy=signal.action==="BUY";
+  return {entryPrice:round(entry),stopLoss:round(buy?entry-risk:entry+risk),takeProfit:round(buy?entry+reward:entry-reward),riskRewardRatio:"1:2",atr14:round(atr),method:"ATR(14) · 1.5× stop distance · 2R target",basis:"Reference level from the latest completed/returned candle; not an executed order."};
+}
 async function api(request, env) {
   const url=new URL(request.url), path=url.pathname, method=request.method;
   const body=method==="POST"?await request.json().catch(()=>({})): {};
@@ -130,7 +145,7 @@ async function api(request, env) {
         }
       }
       await env.DB.prepare("INSERT OR IGNORE INTO signal_history(user_id,symbol,action,confidence,price,trend,rsi,reason,candle_time) VALUES(?,?,?,?,?,?,?,?,?)").bind(identity.id,pair,signal.action,signal.confidence,last.close,signal.trend||"Unknown",signal.rsi??null,signal.reason,last.datetime).run();
-      return json({symbol:pair,price:last.close,candles,signal,source:"BiQuote",updatedAt:new Date().toISOString()});
+      const tradeLevels=buildTradeLevels(signal,candles,pair);\n      return json({symbol:pair,price:last.close,candles,signal,tradeLevels,source:"BiQuote",updatedAt:new Date().toISOString()});
     } catch(e) { return json({error:"Unable to retrieve market data: "+e.message},502); }
   }
   return json({error:"Not found"},404);
