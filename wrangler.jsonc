@@ -17,5 +17,11 @@
       "database_id": "fb5d6e90-478b-4b2f-afa8-b9ce8c50c4f1",
       "migrations_dir": "migrations"
     }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "AVATARS",
+      "bucket_name": "ai-forex-avatars"
+    }
   ]
 }
