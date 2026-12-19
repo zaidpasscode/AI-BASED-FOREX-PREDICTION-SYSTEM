@@ -145,7 +145,8 @@ async function api(request, env) {
         }
       }
       await env.DB.prepare("INSERT OR IGNORE INTO signal_history(user_id,symbol,action,confidence,price,trend,rsi,reason,candle_time) VALUES(?,?,?,?,?,?,?,?,?)").bind(identity.id,pair,signal.action,signal.confidence,last.close,signal.trend||"Unknown",signal.rsi??null,signal.reason,last.datetime).run();
-      const tradeLevels=buildTradeLevels(signal,candles,pair);\n      return json({symbol:pair,price:last.close,candles,signal,tradeLevels,source:"BiQuote",updatedAt:new Date().toISOString()});
+      const tradeLevels=buildTradeLevels(signal,candles,pair);
+      return json({symbol:pair,price:last.close,candles,signal,tradeLevels,source:"BiQuote",updatedAt:new Date().toISOString()});
     } catch(e) { return json({error:"Unable to retrieve market data: "+e.message},502); }
   }
   return json({error:"Not found"},404);
