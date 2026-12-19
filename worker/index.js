@@ -130,6 +130,30 @@ async function api(request, env) {
     const user=await env.DB.prepare("SELECT id,name,email,created_at FROM users WHERE id=?").bind(identity.id).first();
     return json({user});
   }
+  if(path==="/api/profile/avatar"&&method==="POST") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    if(!env.AVATARS) return json({error:"Profile image storage is not configured"},503);
+    const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl||""));
+    if(!match) return json({error:"Choose a PNG, JPEG or WebP image"},400);
+    let bytes;try{bytes=Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0))}catch{return json({error:"The selected image could not be read"},400)}
+    if(bytes.length<1||bytes.length>262144) return json({error:"Profile pictures must be 256 KB or smaller"},400);
+    await env.AVATARS.put("user-"+identity.id,bytes,{httpMetadata:{contentType:match[1]}});
+    return json({ok:true,message:"Profile picture saved"});
+  }
+  if(path==="/api/profile/avatar"&&method==="GET") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    if(!env.AVATARS) return json({error:"Profile image storage is not configured"},503);
+    const object=await env.AVATARS.get("user-"+identity.id);
+    if(!object) return json({dataUrl:null});
+    const bytes=new Uint8Array(await object.arrayBuffer());let binary="";
+    for(let i=0;i<bytes.length;i+=32768) binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+    return json({dataUrl:"data:"+(object.httpMetadata?.contentType||"image/png")+";base64,"+btoa(binary)});
+  }
+  if(path==="/api/profile/avatar"&&method==="DELETE") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    if(env.AVATARS) await env.AVATARS.delete("user-"+identity.id);
+    return json({ok:true});
+  }
   if(path==="/api/profile/password"&&method==="POST") {
     let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
     const currentPassword=String(body.currentPassword||""),newPassword=String(body.newPassword||"");
