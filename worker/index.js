@@ -119,7 +119,7 @@ async function api(request, env) {
   }
   if(path==="/api/auth/me"&&method==="GET") {
     let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
-    const user=await env.DB.prepare("undefined").bind(identity.id).first();
+    const user=await env.DB.prepare("SELECT id,name,email,created_at FROM users WHERE id=?").bind(identity.id).first();
     return user?json({user,isAdmin:Boolean(env.ADMIN_EMAIL&&user.email.toLowerCase()===env.ADMIN_EMAIL.toLowerCase())}):json({error:"User not found"},404);
   }
   if(path==="/api/profile"&&method==="PUT") {
