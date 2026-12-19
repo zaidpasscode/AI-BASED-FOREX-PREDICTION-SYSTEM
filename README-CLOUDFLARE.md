@@ -12,7 +12,6 @@ The deploy command uses `cf deploy`. Do not use `wrangler deploy` with the Vite 
 ## Required Worker secrets
 Set these in the Worker settings before deployment. Never commit their values:
 - `JWT_SECRET`: a long, random secret.
-- `TWELVEDATA_API_KEY`: your Twelve Data API key.
 - `GOOGLE_CLIENT_ID`: the Google OAuth Web Client ID.
 
 ## Frontend build variable
