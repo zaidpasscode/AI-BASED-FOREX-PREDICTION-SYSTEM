@@ -114,7 +114,19 @@ async function api(request, env) {
       return json({token:await signToken(user,env.JWT_SECRET),user:publicUser(user)});
     } catch { return json({error:"Google identity verification failed"},401); }
   }
-  if(path==="/api/auth/me"&&method==="GET") {\n    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}\n    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();\n    return user?json({user}):json({error:"User not found"},404);\n  }\n  if(path==="/api/profile"&&method==="PUT") {\n    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}\n    const name=text(body.name);\n    if(name.length<2||name.length>80) return json({error:"Name must be between 2 and 80 characters"},400);\n    await env.DB.prepare("UPDATE users SET name=? WHERE id=?").bind(name,identity.id).run();\n    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();\n    return json({user});\n  }
+  if(path==="/api/auth/me"&&method==="GET") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
+    return user?json({user}):json({error:"User not found"},404);
+  }
+  if(path==="/api/profile"&&method==="PUT") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    const name=text(body.name);
+    if(name.length<2||name.length>80) return json({error:"Name must be between 2 and 80 characters"},400);
+    await env.DB.prepare("UPDATE users SET name=? WHERE id=?").bind(name,identity.id).run();
+    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
+    return json({user});
+  }
   let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
   if(path==="/api/signals/history"&&method==="GET") {
     const symbol=text(url.searchParams.get("symbol")||"EUR/USD");
