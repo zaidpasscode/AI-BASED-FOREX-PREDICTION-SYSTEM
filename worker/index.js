@@ -209,13 +209,14 @@ async function api(request, env) {
   if(path==="/api/admin/summary"&&method==="GET") {
     const accountEmail=text(identity.email).toLowerCase(),adminEmail=text(env.ADMIN_EMAIL).toLowerCase();
     if(!adminEmail||accountEmail!==adminEmail) return json({error:"Administrator access is not enabled for this account"},403);
-    const [users,signals,watchlists,latest]=await Promise.all([
+    const [users,signals,watchlists,latest,recentUsers]=await Promise.all([
       env.DB.prepare("SELECT COUNT(*) AS total FROM users").first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM signal_history").first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM watchlist").first(),
-      env.DB.prepare("SELECT symbol,action,confidence,created_at FROM signal_history ORDER BY id DESC LIMIT 10").all()
+      env.DB.prepare("SELECT symbol,action,confidence,created_at FROM signal_history ORDER BY id DESC LIMIT 10").all(),
+      env.DB.prepare("SELECT id,name,email,created_at FROM users ORDER BY id DESC LIMIT 20").all()
     ]);
-    return json({users:users.total||0,signals:signals.total||0,watchlistEntries:watchlists.total||0,recentSignals:latest.results||[]});
+    return json({users:users.total||0,signals:signals.total||0,watchlistEntries:watchlists.total||0,recentSignals:latest.results||[],recentUsers:recentUsers.results||[],database:"Connected"});
   }
   if(path==="/api/signals/history"&&method==="GET") {
     const symbol=text(url.searchParams.get("symbol")||"EUR/USD");
