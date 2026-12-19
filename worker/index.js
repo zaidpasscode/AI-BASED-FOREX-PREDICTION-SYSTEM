@@ -46,10 +46,10 @@ async function requireUser(request, env) {
   const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   return verifyToken(token,env.JWT_SECRET);
 }
-async function marketCandles(symbol, outputsize="100") {
+async function marketCandles(symbol, outputsize="100", interval="5m") {
   const limit=Math.max(60,Math.min(288,Number(outputsize)||100));
   const url=new URL(`https://biquote.io/api/${encodeURIComponent(symbol)}/ohlc`);
-  url.search=new URLSearchParams({interval:"5m",limit:String(limit)});
+  url.search=new URLSearchParams({interval,limit:String(limit)});
   const response=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12000)});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!Array.isArray(data?.bars)) {
@@ -140,21 +140,28 @@ async function api(request, env) {
     if(!/^[A-Z]{6}$/.test(raw)) return json({error:"Unsupported currency pair"},400);
     const pair=raw.slice(0,3)+"/"+raw.slice(3);
     try {
-      const candles=await marketCandles(raw,path==="/api/backtest"?"288":"100");
-      if(path==="/api/backtest") return json({symbol:pair,source:"BiQuote historical candles",candleCount:candles.length,interval:"5min",...runBacktest(candles)});
-      const last=candles.at(-1), signal=calculateIndicators(candles);
+      if(path==="/api/backtest") {
+        const candles=await marketCandles(raw,"288","5m");
+        return json({symbol:pair,source:"BiQuote historical candles",candleCount:candles.length,interval:"5m",...runBacktest(candles)});
+      }
+      const chartInterval=text(url.searchParams.get("chartInterval")||"5m");
+      const supportedIntervals=["1m","5m","15m","30m","1h","4h","1d"];
+      if(!supportedIntervals.includes(chartInterval)) return json({error:"Unsupported chart timeframe"},400);
+      const chartCandles=await marketCandles(raw,"100",chartInterval);
+      const signalCandles=chartInterval==="5m"?chartCandles:await marketCandles(raw,"100","5m");
+      const last=signalCandles.at(-1), signal=calculateIndicators(signalCandles);
       const pending=await env.DB.prepare("SELECT id,action,price,candle_time FROM signal_history WHERE user_id=? AND symbol=? AND outcome IS NULL AND action IN ('BUY','SELL') AND candle_time IS NOT NULL").bind(identity.id,pair).all();
-      const byTime=new Map(candles.map((c,i)=>[c.datetime,i]));
+      const byTime=new Map(signalCandles.map((c,i)=>[c.datetime,i]));
       for(const record of pending.results||[]) {
-        const index=byTime.get(record.candle_time), exit=index===undefined?null:candles[index+3];
+        const index=byTime.get(record.candle_time), exit=index===undefined?null:signalCandles[index+3];
         if(exit) {
           const outcome=evaluateSignal(record.action,record.price,exit.close);
           await env.DB.prepare("UPDATE signal_history SET outcome=?,exit_price=?,return_pct=?,evaluated_at=CURRENT_TIMESTAMP WHERE id=? AND outcome IS NULL").bind(outcome.outcome,exit.close,outcome.returnPct,record.id).run();
         }
       }
       await env.DB.prepare("INSERT OR IGNORE INTO signal_history(user_id,symbol,action,confidence,price,trend,rsi,reason,candle_time) VALUES(?,?,?,?,?,?,?,?,?)").bind(identity.id,pair,signal.action,signal.confidence,last.close,signal.trend||"Unknown",signal.rsi??null,signal.reason,last.datetime).run();
-      const tradeLevels=buildTradeLevels(signal,candles,pair);
-      return json({symbol:pair,price:last.close,candles,signal,tradeLevels,source:"BiQuote",updatedAt:new Date().toISOString()});
+      const tradeLevels=buildTradeLevels(signal,signalCandles,pair);
+      return json({symbol:pair,price:last.close,candles:chartCandles,chartInterval,signalInterval:"5m",signal,tradeLevels,source:"BiQuote",updatedAt:new Date().toISOString()});
     } catch(e) { return json({error:"Unable to retrieve market data: "+e.message},502); }
   }
   return json({error:"Not found"},404);
