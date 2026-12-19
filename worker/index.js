@@ -11,7 +11,7 @@ const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 const fromBase64url = (value) => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4-value.length%4)%4)), c => c.charCodeAt(0));
 async function signToken(user, secret) {
   const header = base64url(new TextEncoder().encode(JSON.stringify({alg:"HS256",typ:"JWT"})));
-  const payload = base64url(new TextEncoder().encode(JSON.stringify({id:user.id,email:user.email,name:user.name,exp:Math.floor(Date.now()/1000)+604800})));
+  const payload = base64url(new TextEncoder().encode(JSON.stringify({id:user.id,email:user.email,name:user.name,sv:Number(user.session_version||0),exp:Math.floor(Date.now()/1000)+604800})));
   const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const signature = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(header+"."+payload));
   return header+"."+payload+"."+base64url(signature);
@@ -44,7 +44,10 @@ async function googleIdentity(credential, clientId) {
 const publicUser=u=>({id:u.id,name:u.name,email:u.email});
 async function requireUser(request, env) {
   const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
-  return verifyToken(token,env.JWT_SECRET);
+  const identity=await verifyToken(token,env.JWT_SECRET);
+  const current=await env.DB.prepare("SELECT session_version FROM users WHERE id=?").bind(identity.id).first();
+  if(!current||Number(current.session_version||0)!==Number(identity.sv||0)) throw new Error("Session revoked");
+  return identity;
 }
 async function marketCandles(symbol, outputsize="100", interval="5m") {
   const limit=Math.max(60,Math.min(288,Number(outputsize)||100));
@@ -96,7 +99,7 @@ async function api(request, env) {
   }
   if(path==="/api/auth/login"&&method==="POST") {
     const email=text(body.email).toLowerCase();
-    const user=await env.DB.prepare("SELECT id,name,email,password_hash FROM users WHERE email=?").bind(email).first();
+    const user=await env.DB.prepare("SELECT id,name,email,password_hash,session_version FROM users WHERE email=?").bind(email).first();
     if(!user||!user.password_hash||!await bcrypt.compare(String(body.password||""),user.password_hash)) return json({error:"Incorrect email or password"},401);
     return json({token:await signToken(user,env.JWT_SECRET),user:publicUser(user)});
   }
@@ -105,7 +108,7 @@ async function api(request, env) {
     try {
       const claims=await googleIdentity(body.credential,env.GOOGLE_CLIENT_ID);
       const email=text(claims.email).toLowerCase();
-      let user=await env.DB.prepare("SELECT id,name,email,google_id,password_hash FROM users WHERE email=?").bind(email).first();
+      let user=await env.DB.prepare("SELECT id,name,email,google_id,password_hash,session_version FROM users WHERE email=?").bind(email).first();
       if(user&&user.google_id&&user.google_id!==claims.sub) return json({error:"This email is linked to a different Google account"},409);
       if(!user) {
         const result=await env.DB.prepare("INSERT INTO users(name,email,google_id) VALUES(?,?,?)").bind(claims.name||email.split("@")[0],email,claims.sub).run();
@@ -116,7 +119,7 @@ async function api(request, env) {
   }
   if(path==="/api/auth/me"&&method==="GET") {
     let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
-    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
+    const user=await env.DB.prepare("undefined").bind(identity.id).first();
     return user?json({user,isAdmin:Boolean(env.ADMIN_EMAIL&&user.email.toLowerCase()===env.ADMIN_EMAIL.toLowerCase())}):json({error:"User not found"},404);
   }
   if(path==="/api/profile"&&method==="PUT") {
@@ -124,7 +127,7 @@ async function api(request, env) {
     const name=text(body.name);
     if(name.length<2||name.length>80) return json({error:"Name must be between 2 and 80 characters"},400);
     await env.DB.prepare("UPDATE users SET name=? WHERE id=?").bind(name,identity.id).run();
-    const user=await env.DB.prepare("SELECT id,name,email FROM users WHERE id=?").bind(identity.id).first();
+    const user=await env.DB.prepare("SELECT id,name,email,created_at FROM users WHERE id=?").bind(identity.id).first();
     return json({user});
   }
   if(path==="/api/profile/password"&&method==="POST") {
@@ -136,8 +139,14 @@ async function api(request, env) {
     if(!await bcrypt.compare(currentPassword,user.password_hash)) return json({error:"Current password is incorrect"},401);
     if(currentPassword===newPassword) return json({error:"Choose a different new password"},400);
     const hash=await bcrypt.hash(newPassword,12);
-    await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(hash,identity.id).run();
-    return json({ok:true,message:"Password changed. Sign in again on your other devices."});
+    await env.DB.prepare("UPDATE users SET password_hash=?,session_version=session_version+1 WHERE id=?").bind(hash,identity.id).run();
+    const updated=await env.DB.prepare("SELECT id,name,email,session_version FROM users WHERE id=?").bind(identity.id).first();
+    return json({ok:true,token:await signToken(updated,env.JWT_SECRET),message:"Password changed. Other active sessions have been signed out."});
+  }
+  if(path==="/api/profile/sessions/revoke"&&method==="POST") {
+    let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
+    await env.DB.prepare("UPDATE users SET session_version=session_version+1 WHERE id=?").bind(identity.id).run();
+    return json({ok:true,message:"All active sessions have been signed out. Sign in again on this device."});
   }
   let identity;try{identity=await requireUser(request,env)}catch{return json({error:"Please sign in again"},401)}
   const validSymbol=value=>{
