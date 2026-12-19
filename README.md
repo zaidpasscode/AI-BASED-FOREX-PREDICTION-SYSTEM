@@ -1,48 +1,142 @@
 # AI Based Forex Trading Signals Prediction System
 
-A responsive React dashboard and Express API for a final-year academic project. It includes account registration/login, SQLite persistence, genuine five-minute Forex and Gold candle retrieval through BiQuote (no API key required), a live-updating price chart, and an explainable technical signal engine.
+A web-based academic project that retrieves Forex and Gold market candles, analyses technical indicators, and presents BUY, SELL, or HOLD signals through a responsive dashboard.
 
-## Features
-- Email/password registration and login; passwords hashed with bcrypt.
-- SQLite user database and JWT-protected API.
-- Five-minute candles for supported Forex pairs and Gold (XAU/USD) from BiQuote. Stocks, crypto and indices are intentionally excluded.
-- BUY / SELL / HOLD technical signals based on SMA(20), SMA(50), Wilder RSI(14), and MACD(12,26,9) confirmation.
-- Confidence is a capped heuristic confluence score, not a statistically calibrated probability. Repeated refreshes of the same five-minute candle are deduplicated in signal history.
-- Forward outcome evaluation: BUY/SELL signals are checked against the actual close three five-minute candles later (15-minute horizon), with directional return and WIN/LOSS/BREAKEVEN recorded. HOLD/WAIT are excluded from the win-rate denominator.
-- Responsive dark navy/black and gold interface.
+**Production platform:** Cloudflare Workers + Workers Assets + Cloudflare D1  
+**Frontend:** React, Vite, Recharts  
+**Market data provider:** BiQuote OHLC API  
+**Database:** Cloudflare D1
 
-## Run locally
-1. Install Node.js 22.13 or newer (the backend uses the built-in `node:sqlite` module).
-2. Copy `.env.example` to `.env` and set a strong `JWT_SECRET`.
-3. The deployed Cloudflare Worker retrieves market candles from BiQuote; no market-data API key is required.
-4. Run `npm install`.
-5. Run `npm run dev`; open the Vite URL printed in the terminal.
+## Project scope
 
-For production: `npm run build` then `npm start`. Configure environment variables and persistent disk storage on your host.
+The application supports Forex currency pairs formed from USD, EUR, GBP, JPY, CHF, CAD, AUD, and NZD, plus Gold (XAU/USD). Stocks, cryptocurrencies, and indices are intentionally excluded.
 
-## Google sign-in
-The API verifies Google ID tokens at `POST /api/auth/google`. Set `GOOGLE_CLIENT_ID` to a Google OAuth Web client ID and implement a Google Identity Services button on the client using that same client ID. Do not commit OAuth secrets or API keys.
+## Main features
 
-## Market data and academic integrity
-No market values are fabricated. If BiQuote is unavailable or does not return enough valid candles, the API returns an error rather than inventing prices. The prediction engine is an explainable technical-indicator rules engine, not a trained machine-learning model. It requires at least 60 valid candles and returns HOLD when trend and momentum filters disagree. Unit tests cover insufficient history, invalid prices, and rising/falling series. Its confidence score is heuristic and should not be presented as a probability of profit. The live forward evaluator is an observational paper-evaluation measure, not a historical backtest. It does not include bid/ask spread, slippage, execution latency, transaction costs, or risk sizing. A win rate is shown only after outcomes have matured; it is not a guarantee of future performance.
+- Separate registration and login screens; email/password and Google sign-in.
+- Profile editing, compressed profile-picture upload/removal, password change, and sign-out-all-devices.
+- Market candles from BiQuote and selectable chart intervals: 1m, 5m, 15m, 30m, 1h, 4h, and 1d.
+- BUY / SELL / HOLD analysis, trend, indicator readings, explanation, and heuristic confidence score.
+- ATR-based reference trade plan for BUY/SELL signals: entry reference, stop loss, take profit, and 1:2 risk/reward target.
+- Signal history, 15-minute forward outcome evaluation, and historical backtesting.
+- Personal watchlist and in-app notifications when a BUY/SELL signal is generated for a watched pair while that pair is requested/refreshed.
+- User settings for appearance, default pair, and automatic refresh.
+- Administrator dashboard with account, signal, and watchlist totals and recent activity.
 
-## API
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `GET /api/auth/me` (Bearer token)
-- `GET /api/market?symbol=EURUSD` (Bearer token; use six-letter provider symbols such as EURUSD or XAUUSD)
-- `GET /api/signals/history?symbol=EUR/USD` (Bearer token; latest 100 saved records and 15-minute outcome statistics)
+## System architecture
 
-## Important
-Educational decision-support software only. Signals are not financial advice and do not guarantee future market movements.
+1. The React single-page application is built with Vite and served as Cloudflare Worker static assets.
+2. Requests under `/api/*` are handled by the Worker in `worker/index.js`.
+3. The Worker validates user sessions and handles application logic.
+4. Cloudflare D1 stores users, signal history, watchlists, notifications, session versions, and profile-picture data.
+5. The Worker retrieves OHLC candles from BiQuote and calculates the technical signal.
+6. The dashboard presents market data, chart, signal explanation, and saved records.
 
-## Historical backtesting
+### Technology stack
 
-The authenticated `GET /api/backtest?symbol=EUR/USD` endpoint retrieves up to 500 genuine five-minute candles from BiQuote and runs the same SMA(20), SMA(50), RSI(14), and MACD rule engine over historical prefixes. Each signal is evaluated against the close three candles (15 minutes) later. The response includes trade count, wins/losses/breakeven, win rate, profit factor, compounded net return, maximum drawdown, and individual simulated trades.
+| Layer | Technology |
+|---|---|
+| User interface | React |
+| Build tooling | Vite |
+| Charting | Recharts |
+| API/server | Cloudflare Workers |
+| Database | Cloudflare D1 |
+| Authentication | bcryptjs password hashing, signed JWT sessions, Google ID-token verification |
+| Market data | BiQuote OHLC API |
+| Deployment | Cloudflare Workers Builds connected to GitHub |
 
-This is a historical simulation, not an executed-trading record or a trained machine-learning model. It excludes spread, slippage, fees, latency, and position sizing. Signals can overlap, so the reported compounded return is a research metric rather than a portfolio-equity forecast. Results depend on the available provider history and should not be treated as a guarantee of future performance.
+## Database structure
 
+SQL migration files in `migrations/` define the schema. The production D1 binding is named `DB`.
 
-### Google OAuth environment configuration
+- `users`: account details, password/Google identity references, session version, and avatar data.
+- `signal_history`: signal action, confidence, reference price, trend, RSI, explanation, candle time, and evaluated outcome.
+- `watchlist`: each user's saved Forex/Gold symbols.
+- `notifications`: in-app signal notifications and read status.
 
-Create a **Web application** OAuth client in Google Cloud and configure the deployed website's exact origin under Authorized JavaScript origins. The current Google Identity Services integration uses a JavaScript callback, so an Authorized redirect URI is not required. Set both `GOOGLE_CLIENT_ID` (backend runtime) and `VITE_GOOGLE_CLIENT_ID` (frontend build environment) to the same Web Client ID. The frontend variable must be present when the production frontend is built; rebuild and redeploy after changing it. Keep credentials and private secrets out of Git. While the OAuth consent screen is in Testing mode, only accounts added as test users can sign in. See Google's [Sign in with Google setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+Apply schema changes through new, sequentially numbered migration files and ensure they are applied to the intended D1 database.
+
+## Signal methodology
+
+The current prediction component is an **explainable, rule-based technical analysis engine**, not a trained machine-learning model. It uses:
+
+- SMA (20) and SMA (50).
+- RSI (14), using Wilder-style smoothing.
+- MACD (12, 26, 9).
+
+BUY and SELL decisions require agreement between trend and momentum conditions. If the conditions do not align, the system returns HOLD. The confidence value is a heuristic score based on indicator confluence; it is **not** a calibrated statistical probability.
+
+The chart interval is user-selectable, but signal generation and backtesting use five-minute candles for a consistent evaluation interval.
+
+### Trade-plan calculations
+
+For BUY/SELL signals, ATR(14) is used to calculate indicative levels. The reference stop distance is 1.5 × ATR and the target distance is 2 × the stop distance (1:2 risk/reward). These levels are based on the latest returned candle close; they are not broker orders or executed trades.
+
+### Performance evaluation and backtesting
+
+- Forward evaluation checks the market close three five-minute candles after a saved BUY/SELL signal (15 minutes).
+- Historical backtesting applies the same signal rules to available historical five-minute candles.
+- These are observational/simulated research measures, not live trading results.
+
+They do not fully model spread, slippage, commissions, latency, liquidity, or position sizing. Historical signals may overlap. Past results do not guarantee future performance.
+
+## API overview
+
+All endpoints are served under `/api`. Authenticated routes require an `Authorization: Bearer <token>` header.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/register` | Create account |
+| POST | `/api/auth/login` | Email/password sign-in |
+| POST | `/api/auth/google` | Verify Google sign-in |
+| GET | `/api/auth/me` | Current account |
+| PUT | `/api/profile` | Update profile name |
+| GET/POST/DELETE | `/api/profile/avatar` | Retrieve, save, or remove avatar |
+| POST | `/api/profile/password` | Change password |
+| POST | `/api/profile/sessions/revoke` | Revoke active sessions |
+| GET/POST/DELETE | `/api/watchlist` | Read, add, or remove pairs |
+| GET | `/api/notifications` | Read notifications |
+| POST | `/api/notifications/read` | Mark notifications as read |
+| GET | `/api/market` | Retrieve candles and calculate signal |
+| GET | `/api/signals/history` | Saved signals and forward statistics |
+| GET | `/api/backtest` | Historical five-minute simulation |
+| GET | `/api/admin/summary` | Administrator statistics |
+
+The market endpoint accepts six-letter provider symbols such as `EURUSD` and `XAUUSD`. Signal-history and backtest endpoints accept slash-form symbols such as `EUR/USD`.
+
+## Cloudflare deployment and configuration
+
+The repository is connected to Cloudflare Workers Builds. A push to the configured production branch triggers the build/deployment pipeline.
+
+The production configuration is in `wrangler.jsonc`:
+- Worker entry point: `worker/index.js`.
+- Static frontend assets are served by the Worker.
+- Cloudflare D1 is bound as `DB`.
+- API routes are handled before static-asset fallback.
+
+Configure these values through Cloudflare Worker secrets/environment variables, never hard-code private values in source:
+
+- `JWT_SECRET` — strong private signing secret for application sessions.
+- `GOOGLE_CLIENT_ID` — Google OAuth Web Client ID used by the Worker.
+- `ADMIN_EMAIL` — account email authorized for the administrator dashboard.
+- `VITE_GOOGLE_CLIENT_ID` — same Google OAuth Web Client ID available during the frontend build, where required by the build configuration.
+
+Configure the deployed site's exact JavaScript origin in Google Cloud Console. Never commit credentials, passwords, or private API keys to GitHub.
+
+## Development and maintenance
+
+The production application runs on Cloudflare Workers and D1; it is not an Express server backed by a local SQLite database. Main source locations:
+
+- `src/` — React frontend.
+- `worker/index.js` — production Worker API and request handling.
+- `server/` — shared indicator, performance, and backtest logic.
+- `migrations/` — D1 schema migrations.
+- `wrangler.jsonc` — Cloudflare Worker, asset, and D1 configuration.
+
+For production changes, use the repository's configured Cloudflare Workers Builds workflow and verify the resulting build and deployment. For database changes, add a new numbered SQL migration and apply it to the correct D1 database.
+
+## Academic and financial-use disclaimer
+
+This project demonstrates market-data integration, technical-indicator calculations, rule-based signal generation, web application development, authentication, and database-backed features. Although the project title uses “AI-Based,” the current prediction component is a deterministic technical-indicator rules engine, not a trained neural network or machine-learning model. Its confidence score must not be represented as a probability of profit.
+
+The application is for educational and informational purposes only. It does not connect to a broker, execute trades, or guarantee profitable results. Its signals are not financial advice.
