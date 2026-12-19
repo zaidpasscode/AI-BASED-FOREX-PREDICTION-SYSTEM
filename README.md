@@ -1,11 +1,11 @@
 # AI Based Forex Trading Signals Prediction System
 
-A responsive React dashboard and Express API for a final-year academic project. It includes account registration/login, SQLite persistence, genuine FX candle retrieval through Twelve Data, a live-updating price chart, and an explainable technical signal engine.
+A responsive React dashboard and Express API for a final-year academic project. It includes account registration/login, SQLite persistence, genuine five-minute Forex and Gold candle retrieval through BiQuote (no API key required), a live-updating price chart, and an explainable technical signal engine.
 
 ## Features
 - Email/password registration and login; passwords hashed with bcrypt.
 - SQLite user database and JWT-protected API.
-- Five-minute FX candles from Twelve Data (requires an API key).
+- Five-minute candles for supported Forex pairs and Gold (XAU/USD) from BiQuote. Stocks, crypto and indices are intentionally excluded.
 - BUY / SELL / HOLD technical signals based on SMA(20), SMA(50), Wilder RSI(14), and MACD(12,26,9) confirmation.
 - Confidence is a capped heuristic confluence score, not a statistically calibrated probability. Repeated refreshes of the same five-minute candle are deduplicated in signal history.
 - Forward outcome evaluation: BUY/SELL signals are checked against the actual close three five-minute candles later (15-minute horizon), with directional return and WIN/LOSS/BREAKEVEN recorded. HOLD/WAIT are excluded from the win-rate denominator.
@@ -14,7 +14,7 @@ A responsive React dashboard and Express API for a final-year academic project. 
 ## Run locally
 1. Install Node.js 22.13 or newer (the backend uses the built-in `node:sqlite` module).
 2. Copy `.env.example` to `.env` and set a strong `JWT_SECRET`.
-3. Add a valid `TWELVEDATA_API_KEY` to enable genuine market candles.
+3. The deployed Cloudflare Worker retrieves market candles from BiQuote; no market-data API key is required.
 4. Run `npm install`.
 5. Run `npm run dev`; open the Vite URL printed in the terminal.
 
@@ -30,7 +30,7 @@ No market values are fabricated. If Twelve Data is not configured or the provide
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `GET /api/auth/me` (Bearer token)
-- `GET /api/market?symbol=EURUSD` (Bearer token; symbols use EURUSD format)
+- `GET /api/market?symbol=EURUSD` (Bearer token; use six-letter provider symbols such as EURUSD or XAUUSD)
 - `GET /api/signals/history?symbol=EUR/USD` (Bearer token; latest 100 saved records and 15-minute outcome statistics)
 
 ## Important
