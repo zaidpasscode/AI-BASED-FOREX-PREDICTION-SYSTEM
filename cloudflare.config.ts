@@ -12,7 +12,6 @@ export default defineConfig({
         id: "fb5d6e90-478b-4b2f-afa8-b9ce8c50c4f1",
         name: "ai-forex-prediction-db"
       }),
-      AVATARS: bindings.r2({ name: "ai-forex-avatars" }),
       ASSETS: bindings.assets()
     },
     assets: {
